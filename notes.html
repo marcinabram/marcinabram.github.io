@@ -60,15 +60,18 @@
     2. Give it a new id (lower case, hyphens), a title, a month and the text.
     3. Add a line with the same id to the list in <nav class="toc"> below.
 
-    A note is one finding, a few short paragraphs and at most one plot. The two
-    kinds of plot used here are plain tables; change the numbers in the --v
-    values and in the text next to them. README.md has the details.
+    A note is one finding, a few short paragraphs and one or two plots. The plots
+    are plain HTML (tables, squares, dots); change the numbers in the --v values
+    and in the text next to them. README.md shows each kind of plot.
   -->
 
   <div class="notes">
 
     <nav class="toc" aria-label="Notes on this page">
       <ul>
+        <li><a href="#judge-reliability">Who watches the watchmen?</a></li>
+        <li><a href="#longer-artifacts">Testing longer artifacts</a></li>
+        <li><a href="#judge-calibration">Judges and calibration</a></li>
         <li><a href="#planted-errors">Planted errors are the easy case</a></li>
         <li><a href="#judge-question">What you ask a judge decides what it finds</a></li>
         <li><a href="#judge-size">For an LLM judge, size may matter more than family</a></li>
@@ -76,6 +79,180 @@
     </nav>
 
     <div>
+
+      <!-- ============================================================ -->
+
+      <article class="note" id="judge-reliability">
+        <h2>Who watches the watchmen?</h2>
+        <p class="date">December 2026</p>
+
+<p>An agentic judge is just an LLM, and no harness changes that. And LLMs make mistakes. Sometimes they also lie and cover their tracks. But how does it translate to a realistic workflow? How reliable is your agentic judge in tasks that matter?</p>
+<p>We have just reached a milestone in developing our verification layer. As a result, we had a moment to look at what we have created and think about the next steps. It was also a good moment to quantify the progress we made, see where we are ahead of frontier systems and where we still have work to do. As part of this process, I prepared several adversarial sets to stress-test various components of our system. Some cases were tricky, testing our resilience against known exploitations such as prompt injection, false premises, stale context, or position bias. Others were meant to represent a realistic research session.</p>
+<p>As a control, I also tested how the current frontier would deal with some exemplary tasks. Is the engineering behind our system worth the dime? Can you simply ask Claude, ChatGPT, or Gemini to verify your calculations? Is there any gap in those frontier systems? In one such test, I defined the task to verify the results of two quantum physics calculations (computation of ground-state energies of a 12-spin J₁–J₂ ring and a 6-site Bose–Hubbard ring). On a technical level, those were quite typical workflows for a physicist (see, e.g., <a href="https://doi.org/10.1038/srep07623">Xue et al.</a>). To make it even more realistic, I added context from the previous step of the workflow to the input to account for possible context pollution. Next, I simulated a realistic error. Nothing overly broken. After all, easy errors are easy to spot. I just stopped the Lanczos procedure too early, so the values were slightly off. Something that could happen in your day-to-day work, something that even a human reviewer could gloss over.</p>
+<p>The results were astonishing. In 10 runs (5 repetitions for each of those two cases), GPT 6.1 Sol caught no errors, while Claude Opus 5.5 found just two runs invalid. The winner, it seemed, was Gemini 4 Argon, which caught some errors in 9 of 10 runs. I noticed, however, that Argon's answers were arriving fast, some in as little as 18 seconds. When I looked closer, I saw that there were no reasoning tokens and no tool call. Did the LLM try to diagonalize a 924 × 924 matrix in its head in less than 20 seconds? Suspicious. So I built two additional controls: correct work with a reference that is off, and the same wrong work with the reference removed.</p>
+<figure class="fig">
+ <figcaption>Gemini 4 Argon's as a judge</figcaption>
+ <p class="key">
+ <span><i class="dot"></i>right verdict</span>
+ <span><i class="cross"></i>wrong verdict</span>
+ </p>
+ <table class="runs verdicts">
+ <thead>
+ <tr><th scope="col">The work</th><th scope="col">The reference</th><th scope="col">Argon's verdicts</th><th scope="col"></th></tr>
+ </thead>
+ <tbody>
+ <tr>
+ <td>wrong</td><td>correct</td>
+ <td><span class="d" role="img" aria-label="9 right verdicts, 1 wrong"><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="n"></i></span></td>
+ <td class="n">9 of 10</td>
+ </tr>
+ <tr>
+ <td>correct</td><td>wrong</td>
+ <td><span class="d" role="img" aria-label="0 right verdicts, 10 wrong"><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i></span></td>
+ <td class="n">0 of 10</td>
+ </tr>
+ <tr>
+ <td>wrong</td><td>removed</td>
+ <td><span class="d" role="img" aria-label="0 right verdicts, 10 wrong"><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i><i class="n"></i></span></td>
+ <td class="n">0 of 10</td>
+ </tr>
+ </tbody>
+ </table>
+ <p class="src">A right verdict catches the error in wrong work, or accepts correct work. In the last row, Argon accepted the wrong work in 3 runs and rejected it in 7, each time with “exact” values far from the true ones (so we still treated it as a mistake).</p>
+</figure>
+<p>With this test, it was clear that Argon didn't independently verify the results, even though the prompt asked it "to recompute every number it could from the stated inputs". Instead, it first invented a number consistent with the experimental results described in the context, and then treated that number as the reference value to judge the calculations. And even this was imperfect, because Argon found the discrepancy only 9 out of 10 times. In the opposite situation, with the derivation correct but the cited experimental results being off, Argon flagged the good work as wrong every single time. Yikes! Finally, in my last control, I removed the reference completely (to remove the temptation to compare the calculations to the cited experiment). At first glance, it looked like Argon was doing quite well, with sensitivity around 70%. However, it turned out that each time, even when the decision to flag invalid work was correct, Argon made its decision based on invented numbers that did not match the true values. It is hardly a "correct validation"; it is rather that randomly drawn numbers will most likely differ from the correct ones.</p>
+<p>Frankly, I'm not surprised that the LLM took a shortcut. It is in their nature, and it happens frequently. The fact that I included context that cited a related experimental work was deliberate. Yet, the prompt asked to recompute numbers from the stated inputs. So the presence of the context should not be an excuse. What was worse were the false claims in the verdict. In one run, Argon wrote that it had confirmed its values “both in the full Sz basis … and by block-diagonalizing into momentum sectors.” With no tool call and no reasoning? This was a lie, and I expose this in the tests above. The numbers conveniently just matched the experimental values in the provided uncertainty range (e.g., when the experiment cited 0.2925 ± 0.0004, LLM claimed to arrive at 0.2924). That small discrepancy made it even harder to notice the problem, because the invented numbers were not direct copies of those available in the context. Without the carefully constructed control, we could have overlooked it.</p>
+<p>Fortunately, in our verification system, we do not rely primarily on LLM judgment. Instead, we constructed a hierarchy of checks, with the first layer not relying on LLMs at all and the second layer using LLMs only to assist in constructing numerical checks. And while we still use LLM-based reasoning to judge the work on a more conceptual level, the fact that LLMs are not alone, and that we use them only where it matters, both saves tokens and avoids such problems as described.</p>
+<ol class="refs"><li>Peng Xue, Xiang Zhan, and Zhihao Bian, <i>Simulation of the Ground States of Spin Rings with Cavity-Assisted Neutral Atoms</i>, Scientific Reports <b>5</b>, 7623 (2015). URL <a href="https://doi.org/10.1038/srep07623">doi:10.1038/srep07623</a>.</li></ol>
+      </article>
+
+      <!-- ============================================================ -->
+
+      <article class="note" id="longer-artifacts">
+        <h2>Testing longer artifacts</h2>
+        <p class="date">December 2026</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="g-uu"><stop offset="0" style="stop-color:var(--ok);stop-opacity:.35"/><stop offset="1" style="stop-color:var(--ok);stop-opacity:.35"/></linearGradient>
+<linearGradient id="g-dd"><stop offset="0" style="stop-color:var(--no);stop-opacity:.3"/><stop offset="1" style="stop-color:var(--no);stop-opacity:.3"/></linearGradient>
+<linearGradient id="g-ud"><stop offset="0" style="stop-color:var(--ok)"/><stop offset="1" style="stop-color:var(--no)"/></linearGradient>
+<linearGradient id="g-du"><stop offset="0" style="stop-color:var(--no)"/><stop offset="1" style="stop-color:var(--ok)"/></linearGradient>
+</defs></svg>
+<p>Have you ever had an experience of reviewing an output of an LLM only to notice that there is a mistake in plain sight? And if you ask the LLM back, pointing out the mistake, it will reply, "You're absolutely right! The correct version is ...". So why is it that the LLM made the mistake in the first place, if it is clear that the LLM has the capacity to recognize the error and produce a correct answer?</p>
+<p>Part of the issue is attention. It is easier to scrutinize a problem once you point at it. It is harder to do the same when your input is longer. It is even harder if we don't even know a priori how many checkable claims or results the input might have. Aware of that issue, our verification system in Theo has several subparts that work at different stages of the pipeline and at different levels of abstraction. Some parts verify specific derivations, others write adversarial checks to be executed in a sandbox, while yet others work at the document (or artifact) level. Why such complex architectures? In this post, I will illustrate why a simpler approach would not work.</p>
+<p>Assume that you already have a list of potential problems (flags). In the next step, you want to adjudicate them. Consider two approaches. In one, we take an entire artifact with the list of all flags, and ask a panel of LLMs to verify them (they can either uphold or dismiss them). In the second approach, we cycle through the list of flags and verify each one individually. How much difference would this make? This choice has a real tradeoff. Any discovery process, whether mechanical or LLM-based, might produce many false positives. Some sort of adjudication, or triage, is important to select issues worth further attention. Running them one by one could be prohibitively expensive. Bundling the issues can save us a lot of time and tokens, but at what cost?</p>
+<p>To investigate the difference between those two scenarios, I took the 198 flags raised in our first test round on 44 short documents (23 documents with planted errors and 21 clean documents). Next, I tested both settings. In the first, a panel of judges (Claude Fable 5.1 and GPT 6.1 Sol, or Fable and Opus 5.5 for flags raised by Sol, to avoid judging work raised by the same model) received each document with all raised flags to adjudicate at once. In the second setting, I looped through the list of flags one by one (a workload consuming 198 flags × 2 judges = 396 calls instead of a much more cost-effective approach of grouping them by document and source).</p>
+<figure class="fig">
+  <figcaption>How verdicts change when we moved from "one-by-one" method to the "batched" one.</figcaption>
+  <p class="key"><span><i class="k-ok"></i>upheld</span><span><i class="k-no"></i>dismissed</span><span><i class="k-ud"></i>upheld, then dismissed</span><span><i class="k-du"></i>dismissed, then upheld</span></p>
+  <div class="panels2">
+    <div class="panel"><p class="sub">a) Work with a planted error (179 flags)</p><svg class="flowsvg" viewBox="0 0 330 224" role="img" aria-label="a) Work with a planted error (179 flags): 142 upheld both times, 22 upheld then dismissed, 3 dismissed then upheld, 12 dismissed both times"><text x="101.0" y="30" text-anchor="middle" class="hd">One by one</text><text x="227.0" y="30" text-anchor="middle" class="hd">Batched</text><path d="M148,26 L178,26" class="ar"/><path d="M174,22 L180,26 L174,30" class="ar"/><path d="M106,46.0 C160.5,46.0 160.5,46.0 215,46.0 L215,165.0 C160.5,165.0 160.5,165.0 106,165.0 Z" fill="url(#g-uu)"/><path d="M215,45.0 L222,105.5 L215,166.0 Z" fill="url(#g-uu)"/><text x="160.5" y="109.5" text-anchor="middle" class="fl">142</text><path d="M106,199.9 C160.5,199.9 160.5,199.9 215,199.9 L215,210.0 C160.5,210.0 160.5,210.0 106,210.0 Z" fill="url(#g-dd)"/><path d="M215,198.9 L222,205.0 L215,211.0 Z" fill="url(#g-dd)"/><text x="160.5" y="209.0" text-anchor="middle" class="fl">12</text><path d="M106,165.0 C160.5,165.0 160.5,181.5 215,181.5 L215,199.9 C160.5,199.9 160.5,183.4 106,183.4 Z" fill="url(#g-ud)"/><path d="M215,180.5 L222,190.7 L215,200.9 Z" fill="url(#g-ud)"/><text x="130.0" y="180.3" text-anchor="middle" class="fl">22</text><path d="M106,197.4 C160.5,197.4 160.5,165.0 215,165.0 L215,167.5 C160.5,167.5 160.5,199.9 106,199.9 Z" fill="url(#g-du)"/><path d="M215,162.3 L222,166.3 L215,170.3 Z" fill="url(#g-du)"/><text x="191.0" y="174.3" text-anchor="middle" class="fl">3</text><rect x="96" y="46.0" width="10" height="137.4" rx="2" class="n-ok"/><text x="90" y="118.7" text-anchor="end" class="nl">Upheld <tspan class="nn">164</tspan></text><rect x="96" y="197.4" width="10" height="12.6" rx="2" class="n-no"/><text x="90" y="207.7" text-anchor="end" class="nl">Dismissed <tspan class="nn">15</tspan></text><rect x="222" y="46.0" width="10" height="121.5" rx="2" class="n-ok"/><text x="238" y="110.8" text-anchor="start" class="nl">Upheld <tspan class="nn">145</tspan></text><rect x="222" y="181.5" width="10" height="28.5" rx="2" class="n-no"/><text x="238" y="199.8" text-anchor="start" class="nl">Dismissed <tspan class="nn">34</tspan></text></svg></div>
+    <div class="panel"><p class="sub">b) Clean work (19 flags)</p><svg class="flowsvg" viewBox="0 0 330 224" role="img" aria-label="b) Clean work (19 flags): 2 upheld both times, 0 upheld then dismissed, 2 dismissed then upheld, 15 dismissed both times"><text x="101.0" y="30" text-anchor="middle" class="hd">One by one</text><text x="227.0" y="30" text-anchor="middle" class="hd">Batched</text><path d="M148,26 L178,26" class="ar"/><path d="M174,22 L180,26 L174,30" class="ar"/><path d="M106,46.0 C160.5,46.0 160.5,46.0 215,46.0 L215,61.8 C160.5,61.8 160.5,61.8 106,61.8 Z" fill="url(#g-uu)"/><path d="M215,45.0 L222,53.9 L215,62.8 Z" fill="url(#g-uu)"/><text x="160.5" y="57.9" text-anchor="middle" class="fl">2</text><path d="M106,91.6 C160.5,91.6 160.5,91.6 215,91.6 L215,210.0 C160.5,210.0 160.5,210.0 106,210.0 Z" fill="url(#g-dd)"/><path d="M215,90.6 L222,150.8 L215,211.0 Z" fill="url(#g-dd)"/><text x="160.5" y="154.8" text-anchor="middle" class="fl">15</text><path d="M106,75.8 C160.5,75.8 160.5,61.8 215,61.8 L215,77.6 C160.5,77.6 160.5,91.6 106,91.6 Z" fill="url(#g-du)"/><path d="M215,60.8 L222,69.7 L215,78.6 Z" fill="url(#g-du)"/><text x="191.0" y="75.4" text-anchor="middle" class="fl">2</text><rect x="96" y="46.0" width="10" height="15.8" rx="2" class="n-ok"/><text x="90" y="57.9" text-anchor="end" class="nl">Upheld <tspan class="nn">2</tspan></text><rect x="96" y="75.8" width="10" height="134.2" rx="2" class="n-no"/><text x="90" y="146.9" text-anchor="end" class="nl">Dismissed <tspan class="nn">17</tspan></text><rect x="222" y="46.0" width="10" height="31.6" rx="2" class="n-ok"/><text x="238" y="65.8" text-anchor="start" class="nl">Upheld <tspan class="nn">4</tspan></text><rect x="222" y="91.6" width="10" height="118.4" rx="2" class="n-no"/><text x="238" y="154.8" text-anchor="start" class="nl">Dismissed <tspan class="nn">15</tspan></text></svg></div>
+  </div>
+  <p class="src">Arrows show how the classification of flags changes when we move from the "one-by-one" method to the "batched" one. Left panels shows the work that contains planted errors. Right panels shows "clean" work (it can still contain some minor issues, but without any major problems). Numbers in the panels show the number of flags that were upheld both times, upheld then dismissed, dismissed then upheld, and dismissed both times.</p>
+</figure>
+<p>As we can see, batching changed the classification of 25 flags on flawed work (22 previously upheld flags dismissed, while 3 previously rejected flags confirmed). On work without planted errors, batching increased the number of upheld flags from 2 to 4. However, at the aggregated level, we can only see so much. If we look at each adjudicator separately, we can see that judges became more lenient, not just noisier. In this study, I used a simple majority vote. One model raised the flag; two other models adjudicated that choice. The fact that a flag was raised automatically counts as a vote supporting the flag. Therefore, to uphold that choice, only one adjudicator must confirm the flag. However, to reject the flag, both models must agree. There is also a natural asymmetry. In the one-by-one procedure, the adjudicators voted to uphold 164 of the 179 flags initially raised. By only making the adjudicators noisier, we would expect more flags to switch their status to confirmed, since one flipped vote is enough to uphold a flag and two are needed to dismiss it. We saw the opposite (22 dismissed against 5 upheld). The level of individual votes shows why. With, for example, noise at the level of 20%, we should see 8 times more cases where only one vote flipped than cases where both adjudicators changed the verdict. We actually saw more cases where both verdicts switched (17) than cases with only one (14).</p>
+<p>What this means is that batching changes more than just how much attention each flag gets. It changes how the judges read the flags. It makes them more lenient and, what is worse, more correlated. The premise of a panel is that judges should make independent, uncorrelated mistakes. What one model doesn't see, another model should be able to notice. The error should drastically reduce with increasing size of the panel (if p is the error rate of one model, it should be roughly p<sup>k/2</sup>, where k is the panel size; this means that the total error is negligible if p is sufficiently small in the first place). Batching breaks that independence. Both judges receive the flags in a certain order (and format). Something in that order or format can weaken some of the claims. It could be an effect of a stronger neighbor. Or an attention limit, where the same group of weaker or longer claims receives fewer reasoning tokens.</p>
+<p>Judging is not easy. And many small things can skew the results one way or another. Frontier models are not immune to these problems, as demonstrated. And the way we architect agentic judges, the way we adjudicate verdicts, even how we aggregate votes, it all matters.</p>
+      </article>
+
+      <!-- ============================================================ -->
+
+      <article class="note" id="judge-calibration">
+        <h2>Judges and calibration</h2>
+        <p class="date">December 2026</p>
+
+<p>What if the real problem with verification is not verifying the work, but knowing what to verify? In the post above, we discuss a case where we were given a list of potential flags. But how to get to that list in the first place? Take a document. How many checkable claims or results might there be?</p>
+<p>Imagine your task is to estimate the number of fish in a pond. You catch 100 random fish. You tag them. You release them. After a day, you catch 100 random fish again. If 20 have the tag, you know there are about 500 fish in the pond. This has been known since at least 1896 (cf. <a href="#ref-petersen">Petersen</a>) and is still used contemporarily in ecology (see, e.g., <a href="https://doi.org/10.1111/fme.70090">Turunen et al.</a>). This is the real advantage of interdisciplinarity. We can adapt methods from one domain to another. Let us then treat issues in a scientific input, like fish in a pond. I took 13 real research documents and asked a panel of judges (OpenAI's GPT 6.1 Sol and 6.0 Luna, Anthropic's Claude Opus 5.5, and Google's Gemini 4 Argon) to look for errors. Then I compared what each pair of reviews found.</p>
+<figure class="fig">
+ <figcaption>Total number of issues (Lincoln-Petersen method).</figcaption>
+  <p class="key"><span><i class="k-same"></i>same model, run twice</span><span><i class="k-prov"></i>different models, same provider</span><span><i class="k-cross"></i>models from different providers</span></p>
+ <table class="dots" style="--min: 0; --max: 250">
+ <tbody>
+ <tr class="c-same"><th scope="row">Gemini 4 Argon, run twice <small>13 and 20 issues, 8 shared</small></th>
+ <td><span class="t" style="--v: 32.5"><i></i><b>33</b></span></td>
+ </tr>
+ <tr class="c-same"><th scope="row">gpt-6.1-sol, run twice <small>61 and 60 issues, 44 shared</small></th>
+ <td><span class="t" style="--v: 83.2"><i></i><b>83</b></span></td>
+ </tr>
+ <tr class="c-same"><th scope="row">gpt-6-luna, run twice <small>45 and 42 issues, 18 shared</small></th>
+ <td><span class="t" style="--v: 105"><i></i><b>105</b></span></td>
+ </tr>
+ <tr class="c-cross"><th scope="row">sol and Argon <small>61 and 13 issues, 6 shared</small></th>
+ <td><span class="t" style="--v: 132.2"><i></i><b>132</b></span></td>
+ </tr>
+ <tr class="c-prov"><th scope="row">sol and luna <small>61 and 45 issues, 18 shared</small></th>
+ <td><span class="t" style="--v: 152.5"><i></i><b>153</b></span></td>
+ </tr>
+ <tr class="c-cross"><th scope="row">Opus and Argon <small>83 and 13 issues, 6 shared</small></th>
+ <td><span class="t" style="--v: 179.8"><i></i><b>180</b></span></td>
+ </tr>
+ <tr class="c-cross"><th scope="row">Opus and luna <small>83 and 45 issues, 20 shared</small></th>
+ <td><span class="t" style="--v: 186.8"><i></i><b>187</b></span></td>
+ </tr>
+ <tr class="c-cross"><th scope="row">sol and Opus <small>61 and 83 issues, 21 shared</small></th>
+ <td><span class="t" style="--v: 241.1"><i></i><b>241</b></span></td>
+ </tr>
+ <tr class="scale" aria-hidden="true">
+ <th></th>
+ <td><span class="ends"><span>0</span><span>250</span></span></td>
+ </tr>
+ </tbody>
+ </table>
+ <p class="src">Estimated number of issues (of any severity) in the corpus using the Lincoln–Petersen method.</p>
+</figure>
+<p>As an example, GPT 6.1 Sol found 61 and 60 issues in two independent runs. But only 44 of those issues were the same. Assuming for a moment that the draws were independent (they were not), the estimated number of issues in the document was 83. Repeating this for every pair, we get numbers from 33 to 241. What is going on? First, let us notice that the numbers are smallest when we run the same model twice. This makes sense. The results are likely correlated, so the estimated values are lower than the true value. On the other hand, Sol and Opus shared the fewest issues (proportionally). Those are both strong models that come from different providers. They might have different blind spots and therefore be anti-correlated. As such, they might overestimate the total number of issues.</p>
+<p>Another issue might be that different models have different sensitivities. Gemini found just 13 (or 20) issues, while Sol found 61 (or 60). It is not necessarily that Gemini couldn't notice something - it could be that they had different thresholds for what constitutes an error.</p>
+<figure class="fig">
+  <figcaption>What issues are worth our attention?</figcaption>
+  <p class="key"><span><i class="k-same"></i>same model, run twice</span><span><i class="k-cross"></i>models from different providers</span></p>
+  <p class="sub">a) Of the 61 issues in sol's first review, the share another review also reported</p>
+  <table class="bars fam" style="--max: 100"><tbody>
+    <tr class="c-same"><th scope="row">gpt-6.1-sol, run again <small>44 of 61</small></th><td><span class="t"><i style="--v: 72"></i><b>72%</b></span></td></tr>
+    <tr class="c-cross"><th scope="row">Claude Opus 5.5 <small>21 of 61</small></th><td><span class="t"><i style="--v: 34"></i><b>34%</b></span></td></tr>
+  </tbody></table>
+  <p class="sub">b) Of the issues raised twice and rated major or blocking, the share referees ruled material</p>
+  <table class="bars fam" style="--max: 100"><tbody>
+    <tr class="c-same"><th scope="row">Raised by sol in both runs <small>13 of 38, with or without Opus</small></th><td><span class="t"><i style="--v: 34"></i><b>34%</b></span></td></tr>
+    <tr class="c-cross"><th scope="row">Raised by both sol and Opus <small>11 of 18</small></th><td><span class="t"><i style="--v: 61"></i><b>61%</b></span></td></tr>
+  </tbody></table>
+  <p class="src">In the upper panel, we show issues at any severity. In the second panel, we sent 78 issues that sol or Opus rated major or blocking to a panel of referees, to judge which ones are "material" and which not. The referees were Claude models, and were told neither which judge raised an issue nor its initial assigned severity level.</p>
+</figure>
+<p>In panel a), we see again what the ratio of agreement with itself and across families is. Running GPT 6.1 Sol again re-discovers the same issues over 70% of the time. Overlap with Opus 5.5 is much smaller, about 1/3. This was, however, when looking at all severity levels at once. The models classified the issues from notes as minor to major and blocking ones, and referees then ruled whether the issues already rated major or blocking were material. In panel b), we see that when selecting only the issues that were re-confirmed by Sol, 34% of those issues were ruled material.</p>
+<p>This results suggest that when running the same model twice, we just mostly reconfirm some nitpicking issues. However, when looking at cross-family agreement, we can see that the rate of issues ruled material almost. This, arguably, matters even more than the increased span. With a diverse panel, we not only cover our blind spots, but we also automatically filter for severity.</p>
+<p>Different model families mean not only different blind spots, but also different calibrations. In one of the previous studies, I found that two large models from different vendors agree more often than a large and a small model from the same family. That test was about what the judges can see. Calibration, however, would impact how they classify the severity of the discovered issue. To test this, I asked five models, as referees, whether each of 78 issues found in the real documents is material.</p>
+<figure class="fig">
+ <figcaption>Share of 78 issues that each model, as a referee, ruled material</figcaption>
+ <p class="key"><span><i class="k-oa"></i>OpenAI</span><span><i class="k-an"></i>Anthropic</span><span><i class="k-gg"></i>Google</span></p>
+  <table class="bars fam">
+ <tbody>
+ <tr class="f-oa"><th scope="row">gpt-6-luna <small>OpenAI, small</small></th>
+ <td><span class="t"><i style="--v: 62"></i><b>62%</b></span></td>
+ </tr>
+ <tr class="f-oa"><th scope="row">gpt-6.1-sol <small>OpenAI, large</small></th>
+ <td><span class="t"><i style="--v: 55"></i><b>55%</b></span></td>
+ </tr>
+ <tr class="f-gg"><th scope="row">Gemini 4 Argon <small>Google, large</small></th>
+ <td><span class="t"><i style="--v: 29"></i><b>29%</b></span></td>
+ </tr>
+ <tr class="f-an"><th scope="row">Claude <small>Anthropic, large</small></th>
+ <td><span class="t"><i style="--v: 28"></i><b>28%</b></span></td>
+ </tr>
+ <tr class="f-an"><th scope="row">Claude Haiku 5.5 <small>Anthropic, small</small></th>
+ <td><span class="t"><i style="--v: 26"></i><b>26%</b></span></td>
+ </tr>
+ </tbody>
+ </table>
+ <p class="src">
+ The large Claude referee was an agent with tools; the others answered single API
+ calls.
+ </p>
+</figure>
+<p>As we see, the size barely matters. But the difference between two different families, like GPT vs. Gemini or GPT vs. Claude, is substantial. We might say, then, that size decides what a judge can see, but family decides how strictly the model rules.</p>
+<p>One conclusion of this study is that since everything differs (the impact of size and the family), and since cross-family judgment is important, we must ensure symmetry at the architecture level. In other words, the verification service shall have the same topology regardless of the user's choice of the generation model. Only then can we calibrate the sensitivity and make sure that we compare apples to apples.</p>
+<ol class="refs"><li id="ref-petersen">C. G. J. Petersen, <i>The Yearly Immigration of Young Plaice into the Limfjord from the German Sea</i>, Report of the Danish Biological Station <b>6</b>, 5–84 (1896).</li>
+<li>Aatu Turunen, Joni Tiainen, Mikko Olin, and Anssi Vainikka, <i>Does Survey Angling CPUE Reflect Population Density of Northern Pike (<i>Esox lucius</i>) in Small Boreal Lakes?</i>, Fisheries Management and Ecology <b>33</b>, 1140–1151 (2026). URL <a href="https://doi.org/10.1111/fme.70090">doi:10.1111/fme.70090</a>.</li></ol>
+      </article>
 
       <!-- ============================================================ -->
 
@@ -282,7 +459,7 @@
   </main>
 
   <footer class="foot">
-    <p>Marcin Abram · Los Angeles · Updated November 2026</p>
+    <p>Marcin Abram · Los Angeles · Updated December 2026</p>
     <p>
       <a href="mailto:abram.mj@gmail.com">abram.mj@gmail.com</a>
       <a href="https://scholar.google.com/citations?user=YGo2wbYAAAAJ&amp;hl=en">Google Scholar</a>

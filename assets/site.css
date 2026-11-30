@@ -33,8 +33,17 @@
   --mark: #b4bbc5;       /* chart marks that are context */
   --link: #1c5cab;       /* the one accent, for text */
   --series-1: #2a78d6;   /* the accent, for marks */
+  --bad: #c8372d;        /* a cross for a wrong verdict, the only red */
   --tint: #e6edf6;       /* surface behind the header image and the table head */
   --deep: #17305a;       /* the header image itself */
+  --ok: #2f8f57;         /* upheld, a right verdict */
+  --no: #c8372d;         /* dismissed, a wrong verdict */
+  --c-same: #c8372d;     /* agreement: the same model run twice */
+  --c-prov: #8a4fc0;     /* different models from one provider */
+  --c-cross: #2a78d6;    /* models from different providers */
+  --f-oa: #2a78d6;       /* model families: OpenAI */
+  --f-an: #d9772b;       /* Anthropic */
+  --f-gg: #2f8f57;       /* Google */
 
   --page: 70rem;         /* outer width */
   --head-col: 13rem;     /* width of the heading column */
@@ -53,8 +62,17 @@
     --mark: #535961;
     --link: #8dbaf0;
     --series-1: #3987e5;
+    --bad: #ec6a5e;
     --tint: #1a2331;
     --deep: #6d93c9;
+    --ok: #5cc184;
+    --no: #ec6a5e;
+    --c-same: #ec6a5e;
+    --c-prov: #b48cf0;
+    --c-cross: #5b9cf0;
+    --f-oa: #5b9cf0;
+    --f-an: #f0a25a;
+    --f-gg: #5cc184;
   }
 }
 
@@ -243,6 +261,7 @@ sup, sub { font-size: 0.72em; line-height: 0; }
    The row with class "hl" takes the accent; the rest are grey. */
 .bars { width: 100%; border-collapse: collapse; font-family: var(--font-sans); font-size: 0.88rem; line-height: 1.3; }
 .bars th { width: 45%; padding: 0.4rem 0.9rem 0.4rem 0; text-align: left; font-weight: 400; color: var(--ink-2); vertical-align: middle; }
+.bars th small { display: block; font-size: 0.8rem; color: var(--ink-2); }
 .bars td { position: relative; padding: 0.4rem 0; border-left: 1px solid var(--axis); outline-offset: -1px; }
 .bars .t { display: flex; align-items: center; gap: 0.45rem; }
 .bars .t i {
@@ -271,6 +290,105 @@ sup, sub { font-size: 0.72em; line-height: 0; }
 .dots tr.hl .t i { background: var(--series-1); }
 .dots tr.scale td { padding-top: 0.2rem; }
 .dots tr.scale .ends { display: flex; justify-content: space-between; padding-top: 0.3rem; border-top: 1px solid var(--axis); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Bars with two measures side by side. The head row names the two columns; each
+   data cell carries data-h with the same name, shown above the bar on narrow screens. */
+.bars.two thead th, .bars.two thead td { padding: 0 0.9rem 0.45rem 0; border: 0; font-size: 0.8rem; font-weight: 600; line-height: 1.3; color: var(--ink); vertical-align: bottom; }
+.bars.two thead th { padding-left: 0.5rem; }
+.bars.two th { width: 30%; }
+.bars.two td { width: 35%; }
+.bars.two tbody td { padding-right: 0.9rem; }
+
+/* Units: one square per item, ten to a row, stacked from the bottom, one column per
+   group. A square with class "x" takes the accent; the rest are grey. The label under
+   each column says what the group is and what its squares add up to. */
+.units { display: grid; grid-template-columns: repeat(4, max-content); grid-template-rows: auto auto; column-gap: 1.6rem; font-family: var(--font-sans); font-size: 0.84rem; line-height: 1.35; --s: 9px; --g: 3px; }
+.units > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; width: calc(10 * var(--s) + 9 * var(--g)); }
+.units .sq { display: flex; flex-wrap: wrap-reverse; align-self: end; gap: var(--g); }
+.units .sq i { display: block; width: var(--s); height: var(--s); border-radius: 2px; background: var(--mark); }
+.units .sq i.x { background: var(--series-1); }
+.fig .units p { align-self: start; margin: 0.55rem 0 0; font-family: var(--font-sans); font-size: 0.84rem; line-height: 1.35; padding-top: 0.45rem; border-top: 1px solid var(--axis); color: var(--ink-2); }
+.fig .units p b { display: block; font-weight: 600; color: var(--ink); }
+.fig .key { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 0 0 0.9rem; font-family: var(--font-sans); font-size: 0.8rem; color: var(--ink-2); }
+.key span { display: inline-flex; align-items: center; gap: 0.4rem; }
+.key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--mark); }
+.key i.x { background: var(--series-1); }
+.key i.dot { width: 11px; height: 11px; border-radius: 50%; background: var(--series-1); }
+.key i.dot.no { background: transparent; box-shadow: inset 0 0 0 2px var(--mark); }
+.key i.cross, .runs .d i.n { position: relative; width: 12px; height: 12px; background: none; box-shadow: none; border-radius: 0; }
+.key i.cross::before, .key i.cross::after, .runs .d i.n::before, .runs .d i.n::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--bad); transform: rotate(45deg); }
+.key i.cross::after, .runs .d i.n::after { transform: rotate(-45deg); }
+
+/* Runs: one row per condition, one dot per run. A dot with class "y" is a run that
+   gave the right verdict (filled, accent); a plain dot is a run that did not (ring). */
+.runs { width: 100%; border-collapse: collapse; font-family: var(--font-sans); font-size: 0.86rem; line-height: 1.3; }
+.runs th, .runs td { padding: 0.5rem 0.9rem 0.5rem 0; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--rule); }
+.runs thead th { padding-top: 0; font-size: 0.8rem; font-weight: 600; color: var(--ink); vertical-align: bottom; border-bottom: 1px solid var(--axis); }
+.runs td { color: var(--ink-2); }
+.runs td.n { padding-right: 0; text-align: right; font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.runs .d { display: flex; flex-wrap: wrap; gap: 4px; }
+.runs .d i { display: block; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--mark); }
+.runs .d i.y { background: var(--series-1); box-shadow: none; }
+
+/* Bars that grow both ways from a middle line: the left column grows to the left.
+   --v on each <i>, out of --max on the table. Only the left bar of an "hl" row is blue. */
+.diverge { width: 100%; border-collapse: collapse; font-family: var(--font-sans); font-size: 0.88rem; line-height: 1.3; }
+.diverge th { width: 34%; padding: 0.45rem 0.9rem 0.45rem 0; text-align: left; font-weight: 400; color: var(--ink-2); vertical-align: middle; }
+.diverge td { width: 33%; padding: 0.45rem 0; }
+.diverge thead th, .diverge thead td { padding: 0 0 0.45rem; font-size: 0.8rem; font-weight: 600; color: var(--ink); vertical-align: bottom; }
+.diverge thead th.l { padding-right: 0.5rem; text-align: right; }
+.diverge thead th.r { padding-left: 0.5rem; }
+.diverge td.l { border-right: 1px solid var(--axis); }
+.diverge .t { display: flex; align-items: center; gap: 0.45rem; }
+.diverge td.l .t { flex-direction: row-reverse; }
+.diverge .t i { display: block; flex: none; height: 14px; min-width: 2px; width: calc(var(--v) / var(--max, 100) * (100% - 2.6rem)); background: var(--mark); }
+.diverge td.l .t i { border-radius: 4px 0 0 4px; }
+.diverge td.r .t i { border-radius: 0 4px 4px 0; }
+.diverge tr.hl td.l .t i { background: var(--series-1); }
+.diverge .t b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Verdict runs in green and red, with plain counts (Argon's verdicts). */
+.runs.verdicts .d i.y, .key i.dot { background: var(--ok); }
+.runs.verdicts .d i.n::before, .runs.verdicts .d i.n::after, .key i.cross::before, .key i.cross::after { background: var(--no); }
+.runs.verdicts td.n { font-weight: 400; }
+
+/* Colour keys for the figures below. */
+.key .k-ok { background: var(--ok); }
+.key .k-no { background: var(--no); }
+.key .k-ud { width: 22px; background: linear-gradient(90deg, var(--ok), var(--no)); }
+.key .k-du { width: 22px; background: linear-gradient(90deg, var(--no), var(--ok)); }
+.key .k-same { background: var(--c-same); }
+.key .k-prov { background: var(--c-prov); }
+.key .k-cross { background: var(--c-cross); }
+.key .k-oa { background: var(--f-oa); }
+.key .k-an { background: var(--f-an); }
+.key .k-gg { background: var(--f-gg); }
+.dots tr.c-same .t i, .bars tr.c-same .t i { background: var(--c-same); }
+.dots tr.c-prov .t i { background: var(--c-prov); }
+.dots tr.c-cross .t i, .bars tr.c-cross .t i { background: var(--c-cross); }
+.bars tr.f-oa .t i { background: var(--f-oa); }
+.bars tr.f-an .t i { background: var(--f-an); }
+.bars tr.f-gg .t i { background: var(--f-gg); }
+.fig .sub { margin: 1rem 0 0.4rem; font-family: var(--font-sans); font-size: 0.84rem; font-weight: 600; line-height: 1.35; color: var(--ink); }
+
+/* Flows: two panels side by side (stacked when narrow), each an inline SVG whose
+   bands follow flags from one verdict to another. The gradients are defined once
+   in the page (ids g-uu, g-dd, g-ud, g-du). */
+.panels2 { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.panels2 .panel { flex: 1 1 17rem; min-width: 0; }
+.panels2 .sub { margin-top: 0.2rem; }
+.flowsvg { display: block; width: 100%; height: auto; font-family: var(--font-sans); }
+.flowsvg .hd { font-size: 11px; font-weight: 600; fill: var(--ink); }
+.flowsvg .ar { stroke: var(--axis); stroke-width: 1.3; fill: none; }
+.flowsvg .nl { font-size: 11px; fill: var(--ink-2); }
+.flowsvg .nn { font-weight: 700; fill: var(--ink); }
+.flowsvg .fl { font-size: 11px; font-weight: 700; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.flowsvg .n-ok { fill: var(--ok); }
+.flowsvg .n-no { fill: var(--no); }
+
+/* References under a note. */
+article.note .refs { margin: 1.5rem 0 0; padding: 0.8rem 0 0 1.2rem; border-top: 1px solid var(--rule); font-family: var(--font-sans); font-size: 0.84rem; line-height: 1.45; color: var(--ink-2); }
+article.note .refs li { margin-bottom: 0.35rem; }
 
 /* Hover and keyboard focus show the detail kept in data-tip. */
 [data-tip]:hover::after,
@@ -456,6 +574,20 @@ article.note .fig { margin: 1.75rem 0 1.9rem; }
   .pairs div, .cv > .pairs div { grid-template-columns: 1fr; }
   .pairs dt { font-size: 0.86rem; }
   .bars th { width: 44%; }
+  .bars.two thead { display: none; }
+  .bars.two, .bars.two tbody, .bars.two tr, .bars.two th, .bars.two td { display: block; width: auto; }
+  .bars.two th { padding: 0.8rem 0 0.3rem; font-weight: 600; color: var(--ink); }
+  .bars.two td { padding: 0.15rem 0.9rem 0.3rem 0.5rem; }
+  .bars.two td::before { content: attr(data-h); display: block; margin-bottom: 0.2rem; font-size: 0.8rem; color: var(--ink-2); }
+  .units { --s: 5px; --g: 2px; column-gap: 0.75rem; font-size: 0.8rem; }
+  .fig .units p { font-size: 0.8rem; }
+  .runs { font-size: 0.8rem; }
+  .runs th, .runs td { padding-right: 0.6rem; }
+  .runs .d { flex-wrap: nowrap; gap: 2px; }
+  .runs .d i { width: 9px; height: 9px; box-shadow: inset 0 0 0 1.5px var(--mark); }
+  .runs .d i.n { width: 9px; height: 9px; box-shadow: none; }
+  .diverge th { width: 30%; }
+  .diverge td { width: 35%; }
   article.note h2 { font-size: 1.5rem; }
   article.note p { font-size: 1.08rem; }
   .foot a { margin-left: 0; margin-right: 1.1rem; }
