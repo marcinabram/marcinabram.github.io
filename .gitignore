@@ -7,9 +7,3 @@ attempts/
 
 # local preview config
 .claude/
-
-# resume
-resume.html
-
-# blog
-blog/
